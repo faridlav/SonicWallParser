@@ -8,7 +8,8 @@
 
 \## Before you start any work
 
-\- Read docs/SonicWallParser-HANDOFF.md first, then docs/SonicWallParser-project-checklist.md and docs/SonicOS-sample-findings.md.
+\- If docs/internal/ exists on this machine, read docs/internal/SonicWallParser-HANDOFF.md first, then docs/internal/SonicWallParser-project-checklist.md and docs/internal/SonicOS-sample-findings.md. That folder is git-ignored and not published; a fresh clone will not have it.
+\- Keep docs/internal/WORKLOG.md up to date with what you do.
 
 
 

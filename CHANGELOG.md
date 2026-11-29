@@ -2,7 +2,7 @@
 
 ## 2.0.0-preview (unreleased)
 
-A large rework of correctness, coverage and output. See docs/WORKLOG.md for the detailed record.
+A large rework of correctness, coverage and output.
 
 ### Added
 
