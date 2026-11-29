@@ -159,7 +159,7 @@ public static class PdfExporter
                 var row = block.Rows[i];
                 var background = i % 2 == 1 ? RowAlt : "#FFFFFF";
                 foreach (var cell in row.Cells)
-                    table.Cell().Background(background).Padding(3).Element(c => DrawCell(c, cell));
+                    table.Cell().Background(background).Padding(3).ShowEntire().Element(c => DrawCell(c, cell));
             }
         });
     }
