@@ -37,6 +37,7 @@ A large rework of correctness, coverage and output.
 - Rule action 0 was labelled Discard. It is now "Deny (0)" and marked unverified. Value 1 shows as Unknown(1).
 - Crypto values without a confirmed mapping show `Unknown(n)` instead of a guessed name.
 - The extractor no longer keeps static state or writes to the console.
+- PDF: a table row (for example a rule with a long comment) could be cut between two pages. Rows now stay whole, and a test checks this on a 300-rule table. The header row is repeated on every page, also under test.
 
 ### Known gaps (unverified or not read)
 
