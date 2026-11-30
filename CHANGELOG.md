@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0-preview (unreleased)
+## 2.0.0
 
 A large rework of correctness, coverage and output.
 
