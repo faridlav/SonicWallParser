@@ -123,4 +123,31 @@ public class PdfPaginationTests
             File.Delete(path);
         }
     }
+    // A row taller than a whole page cannot be kept whole. The report must still be produced, with that one row
+    // allowed to run over a page break, and the rows after it must still appear.
+    [Fact]
+    public void RowTallerThanAPage_StillRenders_AndLaterRowsSurvive()
+    {
+        var exp = SyntheticExp.V7()
+            .Zone(0, "LAN", 1).Zone(1, "WAN", 0)
+            .Address(0, "Corp LAN", "192.0.2.0").Service(0, "HTTPS", 6, 443, 443);
+        exp.Rule(0, "LAN", "WAN", srcNet: "Corp LAN", dstNet: "Corp LAN", dstSvc: "HTTPS", name: "Huge",
+            comment: "HUGESTART " + string.Join(" ", Enumerable.Repeat("filler", 6000)) + " HUGEEND", hits: 1);
+        exp.Rule(1, "LAN", "WAN", srcNet: "Corp LAN", dstNet: "Corp LAN", dstSvc: "HTTPS", name: "After", comment: "AFTERROW", hits: 1);
+
+        var path = Path.Combine(Path.GetTempPath(), $"huge-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            PdfExporter.Generate(ReportSet.Create(TableExtractor.Extract(exp.Values)).Main(ReportTarget.Pdf), path);
+
+            var all = PageWords(path).SelectMany(w => w).Select(w => w.Text).ToList();
+            Assert.Contains("HUGESTART", all);
+            Assert.Contains("HUGEEND", all);
+            Assert.Contains("AFTERROW", all);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

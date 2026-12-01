@@ -40,6 +40,20 @@ public static class PdfExporter
     /// <summary>Writes any report document (main, findings or migration) as a PDF.</summary>
     public static void Generate(ReportDocument doc, string outputPath)
     {
+        // Rows are kept whole across page breaks. A row taller than a whole page cannot be kept whole and makes the
+        // layout fail, so in that rare case the document is laid out again with rows allowed to split.
+        try
+        {
+            Render(doc, outputPath, keepRowsWhole: true);
+        }
+        catch (QuestPDF.Drawing.Exceptions.DocumentLayoutException)
+        {
+            Render(doc, outputPath, keepRowsWhole: false);
+        }
+    }
+
+    private static void Render(ReportDocument doc, string outputPath, bool keepRowsWhole)
+    {
         Document.Create(container =>
         {
             container.Page(page =>
@@ -67,7 +81,7 @@ public static class PdfExporter
                 {
                     col.Spacing(8);
                     foreach (var section in doc.Sections)
-                        RenderSection(col, section);
+                        RenderSection(col, section, keepRowsWhole);
                 });
 
                 page.Footer().AlignCenter().Text(t =>
@@ -108,7 +122,7 @@ public static class PdfExporter
         });
     }
 
-    private static void RenderSection(ColumnDescriptor col, ReportSection section)
+    private static void RenderSection(ColumnDescriptor col, ReportSection section, bool keepRowsWhole)
     {
         col.Item().EnsureSpace(80).Section(section.Id).PaddingTop(8).Row(row =>
         {
@@ -122,7 +136,7 @@ public static class PdfExporter
             switch (block)
             {
                 case TableBlock t:
-                    col.Item().Element(c => Table(c, t));
+                    col.Item().Element(c => Table(c, t, keepRowsWhole));
                     break;
                 case KeyValueBlock kv:
                     col.Item().Element(c => Pairs(c, kv));
@@ -137,7 +151,7 @@ public static class PdfExporter
         }
     }
 
-    private static void Table(IContainer container, TableBlock block)
+    private static void Table(IContainer container, TableBlock block, bool keepRowsWhole)
     {
         var weights = ColumnWeights(block);
         container.Table(table =>
@@ -159,7 +173,10 @@ public static class PdfExporter
                 var row = block.Rows[i];
                 var background = i % 2 == 1 ? RowAlt : "#FFFFFF";
                 foreach (var cell in row.Cells)
-                    table.Cell().Background(background).Padding(3).ShowEntire().Element(c => DrawCell(c, cell));
+                {
+                    var holder = table.Cell().Background(background).Padding(3);
+                    (keepRowsWhole ? holder.ShowEntire() : holder).Element(c => DrawCell(c, cell));
+                }
             }
         });
     }
