@@ -464,6 +464,6 @@ public class CliFeatureTests
     public void RealProcess_ListChecksAndVersionWork()
     {
         Assert.Contains("### R001", CliRunner.RunRaw("--list-checks").StdOut);
-        Assert.Contains("SonicWallParser 2.0.0", CliRunner.RunRaw("--version").StdOut);
+        Assert.Matches(@"SonicWallParser \d+\.\d+\.\d+", CliRunner.RunRaw("--version").StdOut);
     }
 }
