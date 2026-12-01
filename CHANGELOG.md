@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+### Fixed
+
+- PDF: a single table row taller than a whole page no longer stops report generation. It is allowed to run over the page break; every other row stays whole.
+
 ## 2.0.0
 
 A large rework of correctness, coverage and output.
@@ -22,7 +28,6 @@ A large rework of correctness, coverage and output.
 
 ### Fixed
 
-- PDF: a single table row taller than a whole page no longer stops report generation. It is allowed to run over the page break; every other row stays whole.
 - Serial number was always empty (wrong key).
 - DHCP scopes were always empty (wrong keys).
 - Rule "default" detection was wrong in every version. Rules now have a derived origin and one shared unused-rule definition used by every output.
