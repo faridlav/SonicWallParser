@@ -31,6 +31,9 @@ public static class PdfExporter
     /// <summary>Widest relative column weight, so one long column cannot squeeze the rest.</summary>
     private const int MaxColumnWeight = 40;
 
+    /// <summary>Longest row label shown in a continuation marker before it is shortened.</summary>
+    private const int MaxMarkerValue = 40;
+
     /// <summary>
     /// Generates a PDF report at the specified path from the given SonicWall configuration.
     /// </summary>
@@ -39,20 +42,6 @@ public static class PdfExporter
 
     /// <summary>Writes any report document (main, findings or migration) as a PDF.</summary>
     public static void Generate(ReportDocument doc, string outputPath)
-    {
-        // Rows are kept whole across page breaks. A row taller than a whole page cannot be kept whole and makes the
-        // layout fail, so in that rare case the document is laid out again with rows allowed to split.
-        try
-        {
-            Render(doc, outputPath, keepRowsWhole: true);
-        }
-        catch (QuestPDF.Drawing.Exceptions.DocumentLayoutException)
-        {
-            Render(doc, outputPath, keepRowsWhole: false);
-        }
-    }
-
-    private static void Render(ReportDocument doc, string outputPath, bool keepRowsWhole)
     {
         Document.Create(container =>
         {
@@ -81,7 +70,7 @@ public static class PdfExporter
                 {
                     col.Spacing(8);
                     foreach (var section in doc.Sections)
-                        RenderSection(col, section, keepRowsWhole);
+                        RenderSection(col, section);
                 });
 
                 page.Footer().AlignCenter().Text(t =>
@@ -122,7 +111,7 @@ public static class PdfExporter
         });
     }
 
-    private static void RenderSection(ColumnDescriptor col, ReportSection section, bool keepRowsWhole)
+    private static void RenderSection(ColumnDescriptor col, ReportSection section)
     {
         col.Item().EnsureSpace(80).Section(section.Id).PaddingTop(8).Row(row =>
         {
@@ -136,7 +125,7 @@ public static class PdfExporter
             switch (block)
             {
                 case TableBlock t:
-                    col.Item().Element(c => Table(c, t, keepRowsWhole));
+                    col.Item().Element(c => Table(c, t));
                     break;
                 case KeyValueBlock kv:
                     col.Item().Element(c => Pairs(c, kv));
@@ -151,34 +140,64 @@ public static class PdfExporter
         }
     }
 
-    private static void Table(IContainer container, TableBlock block, bool keepRowsWhole)
+    /// <summary>
+    /// Draws a table whose header row repeats on every page. A row that fits on a page is never split: it moves to the
+    /// next page whole. Only a row taller than a whole page is split, and its continuation starts with a marker naming
+    /// the row (for example "# 12 (continued)") so the second half still says which entry it belongs to.
+    /// </summary>
+    private static void Table(IContainer container, TableBlock block)
     {
         var weights = ColumnWeights(block);
+
+        // One table column holds a whole row as a single element, so a page break decision applies to the row and not
+        // to each cell on its own. The header row is drawn with the same weights and repeats on every page.
         container.Table(table =>
         {
-            table.ColumnsDefinition(c =>
-            {
-                foreach (var w in weights)
-                    c.RelativeColumn(w);
-            });
+            table.ColumnsDefinition(c => c.RelativeColumn());
 
-            table.Header(h =>
+            table.Header(h => h.Cell().Row(r =>
             {
-                foreach (var header in block.Headers)
-                    h.Cell().Background(HdrBg).Padding(3).Text(header).FontSize(8).Bold().FontColor(HdrFg);
-            });
+                for (var i = 0; i < weights.Length; i++)
+                    r.RelativeItem(weights[i]).Background(HdrBg).Padding(3).Text(block.Headers[i]).FontSize(8).Bold().FontColor(HdrFg);
+            }));
 
             for (var i = 0; i < block.Rows.Count; i++)
             {
                 var row = block.Rows[i];
                 var background = i % 2 == 1 ? RowAlt : "#FFFFFF";
-                foreach (var cell in row.Cells)
+                var marker = ContinuedMarker(block, row);
+
+                // PreventPageBreak moves a row that does not fit to the next page. Only a row taller than a whole page
+                // is split. Decoration draws Before on every page the row spans, and SkipOnce leaves it out on the
+                // page where the row starts, so the marker appears only on continuation pages.
+                table.Cell().Background(background).PreventPageBreak().Decoration(d =>
                 {
-                    var holder = table.Cell().Background(background).Padding(3);
-                    (keepRowsWhole ? holder.ShowEntire() : holder).Element(c => DrawCell(c, cell));
-                }
+                    d.Before().SkipOnce().PaddingHorizontal(3).PaddingTop(2).Text(marker).FontSize(7).Italic().FontColor(MutedColor);
+                    d.Content().Row(r =>
+                    {
+                        for (var j = 0; j < weights.Length; j++)
+                        {
+                            var cell = j < row.Cells.Count ? row.Cells[j] : new Cell("");
+                            r.RelativeItem(weights[j]).Padding(3).Element(e => DrawCell(e, cell));
+                        }
+                    });
+                });
             }
         });
+    }
+
+    /// <summary>Text shown at the top of a split row on its continuation page, naming the row by its first column.</summary>
+    public static string ContinuedMarker(TableBlock block, TableRow row)
+    {
+        var label = block.Headers.Count > 0 ? block.Headers[0].Trim() : "";
+        var value = row.Cells.Count > 0 ? row.Cells[0].Text.Trim() : "";
+        if (value.Length == 0)
+            return "(continued)";
+        if (value.Length > MaxMarkerValue)
+            value = value[..MaxMarkerValue] + "...";
+        if (label.Length == 0)
+            return $"{value} (continued)";
+        return label == "#" ? $"# {value} (continued)" : $"{label}: {value} (continued)";
     }
 
     private static int[] ColumnWeights(TableBlock block)
