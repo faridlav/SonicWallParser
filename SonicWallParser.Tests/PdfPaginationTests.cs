@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using SonicWallParser.Export;
 using SonicWallParser.Parsing;
 using SonicWallParser.Reporting;
@@ -20,7 +20,9 @@ public class PdfPaginationTests
         " keeps going so that this rule needs several lines in the comment column of the table, which is exactly the kind of row "
         + "that could be cut in half by a page break if the renderer allows it. ";
 
-    private static string BuildPdf(int rules, int phase = 0)
+    private static string HugeComment(int id) => $"HUGESTART{id} " + string.Join(" ", Enumerable.Repeat("filler", 1500)) + $" HUGEEND{id}";
+
+    private static string BuildPdf(int rules, int phase = 0, int? hugeAt = null)
     {
         var exp = SyntheticExp.V7()
             .Zone(0, "LAN", 1).Zone(1, "WAN", 0).Zone(2, "DMZ", 2)
@@ -31,7 +33,8 @@ public class PdfPaginationTests
 
         for (var i = 0; i < rules; i++)
         {
-            var comment = i % 5 == phase ? $"LONGSTART{i}{Filler}LONGEND{i}" : $"NOTE{i}";
+            var comment = i == hugeAt ? HugeComment(i)
+                : i % 5 == phase ? $"LONGSTART{i}{Filler}LONGEND{i}" : $"NOTE{i}";
             exp.Rule(i, i % 2 == 0 ? "LAN" : "WAN", i % 3 == 0 ? "DMZ" : "WAN",
                 srcNet: "Corp LAN", dstNet: "Web Server", dstSvc: "HTTPS",
                 name: $"Rule {i}", comment: comment, hits: i % 4 == 0 ? 0 : 10 + i);
@@ -149,5 +152,93 @@ public class PdfPaginationTests
         {
             File.Delete(path);
         }
+    }
+
+    /// <summary>True when the page has the words "# {id} (continued)" in that order.</summary>
+    private static bool HasMarker(List<Word> words, string id)
+    {
+        for (var i = 2; i < words.Count; i++)
+            if (words[i].Text == "(continued)" && words[i - 1].Text == id && words[i - 2].Text == "#")
+                return true;
+        return false;
+    }
+
+    // Only the row that cannot fit on a page may split. Its continuation pages repeat the header row and start with a
+    // marker naming the rule, the page where it starts has no marker, and every other row in the same table stays whole.
+    [Theory]
+    [InlineData(0, 40)]
+    [InlineData(2, 151)]
+    [InlineData(4, 263)]
+    public void RowTallerThanAPage_SplitsAlone_WithHeaderAndContinuedMarker(int phase, int hugeAt)
+    {
+        var path = BuildPdf(300, phase, hugeAt);
+        try
+        {
+            var pages = PageWords(path);
+            var id = hugeAt.ToString();
+            var first = pages.FindIndex(p => p.Any(w => w.Text == $"HUGESTART{id}"));
+            var last = pages.FindIndex(p => p.Any(w => w.Text == $"HUGEEND{id}"));
+
+            Assert.True(first >= 0 && last > first, "The huge row should start on one page and end on a later one.");
+            Assert.True(RowNumbers(pages[first]).Contains(id), "The huge row should start on the same page as its rule number.");
+            Assert.False(pages[first].Any(w => w.Text == "(continued)"), "The page where the row starts must not carry a marker.");
+
+            for (var n = first + 1; n <= last; n++)
+            {
+                Assert.True(HasMarker(pages[n], id), $"Page {n + 1}: the continuation of rule {id} has no marker.");
+                Assert.Contains(pages[n], w => w.Text == "Action");
+                Assert.Contains(pages[n], w => w.Text == "Comment");
+            }
+
+            // Every other row stays whole, exactly as in a report without a huge row.
+            var longRows = 0;
+            for (var n = 0; n < pages.Count; n++)
+            {
+                var starts = Ids(pages[n], "LONGSTART");
+                longRows += starts.Count;
+                Assert.True(starts.SetEquals(Ids(pages[n], "LONGEND")), $"Page {n + 1}: a long comment starts or ends on a different page.");
+                foreach (var other in Ids(pages[n], "NOTE").Concat(starts))
+                    Assert.True(RowNumbers(pages[n]).Contains(other), $"Page {n + 1}: the comment of rule {other} is separated from its row number.");
+            }
+
+            Assert.True(longRows > 0, "The fixture must include tall rows that fit on a page.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ReportWithoutOversizedRows_HasNoContinuedMarker()
+    {
+        var path = BuildPdf(300, 1);
+        try
+        {
+            Assert.DoesNotContain(PageWords(path).SelectMany(w => w), w => w.Text == "(continued)");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("#", "12", "# 12 (continued)")]
+    [InlineData("Name", "Corp LAN", "Name: Corp LAN (continued)")]
+    [InlineData("", "X0", "X0 (continued)")]
+    [InlineData("#", "", "(continued)")]
+    public void ContinuedMarker_NamesTheRowByItsFirstColumn(string header, string first, string expected)
+    {
+        var block = new TableBlock([header, "Comment"], []);
+        Assert.Equal(expected, PdfExporter.ContinuedMarker(block, new TableRow([first, "text"])));
+    }
+
+    [Fact]
+    public void ContinuedMarker_ShortensAVeryLongLabel()
+    {
+        var block = new TableBlock(["Name"], []);
+        var marker = PdfExporter.ContinuedMarker(block, new TableRow([new string('a', 100)]));
+        Assert.Equal($"Name: {new string('a', 40)}... (continued)", marker);
     }
 }

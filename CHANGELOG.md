@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.2
+
+### Fixed
+
+- PDF: when one table row is taller than a whole page, only that row is split. Before, the whole document was laid out again with every row allowed to split.
+
+### Added
+
+- PDF: the continuation of a split row starts with a marker naming the row, for example "# 12 (continued)", below the repeated header row.
+
 ## 2.0.1
 
 ### Fixed
